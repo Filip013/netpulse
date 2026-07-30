@@ -139,8 +139,8 @@ impl TelemetryState {
                 .cmp(&(a.download_speed_bps + a.upload_speed_bps))
         });
 
-        let is_bandwhich_running = self.bandwhich_process.is_some();
-        let engine = if is_bandwhich_running {
+        let is_privileged = check_bandwhich_privileged();
+        let engine = if is_privileged {
             "Bandwhich Telemetry Engine"
         } else {
             "Linux Kernel /proc Telemetry Engine"
@@ -153,10 +153,36 @@ impl TelemetryState {
             session_total_upload: self.session_ul_total,
             active_process_count: active_procs.len(),
             engine_name: engine.to_string(),
-            is_privileged: is_bandwhich_running,
+            is_privileged,
             processes: active_procs,
         }
     }
+}
+
+fn check_bandwhich_privileged() -> bool {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let bandwhich_path = format!("{}/.cargo/bin/bandwhich", home);
+    
+    if let Ok(output) = std::process::Command::new("getcap").arg(&bandwhich_path).output() {
+        let cap_str = String::from_utf8_lossy(&output.stdout);
+        if cap_str.contains("cap_net_raw") || cap_str.contains("cap_net_admin") {
+            return true;
+        }
+    }
+
+    if let Ok(path_output) = std::process::Command::new("which").arg("bandwhich").output() {
+        let bin_path = String::from_utf8_lossy(&path_output.stdout).trim().to_string();
+        if !bin_path.is_empty() {
+            if let Ok(cap_output) = std::process::Command::new("getcap").arg(&bin_path).output() {
+                let cap_str = String::from_utf8_lossy(&cap_output.stdout);
+                if cap_str.contains("cap_net_raw") || cap_str.contains("cap_net_admin") {
+                    return true;
+                }
+            }
+        }
+    }
+
+    false
 }
 
 fn parse_proc_net_dev() -> (u64, u64, usize) {

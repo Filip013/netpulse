@@ -174,15 +174,8 @@ export const HistoricalView: React.FC = () => {
         </div>
       )}
 
-      {/* Aggregate Stat Cards */}
+      {/* Aggregate Stat Cards: Downloaded -> Uploaded || Total Transferred -> Top Consumer */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <div className="glass-panel p-3">
-          <span className="text-[10px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider block">Total Transferred</span>
-          <div className="mt-0.5 text-lg font-bold font-mono text-purple-600 dark:text-purple-300">
-            {formatBytes(totalTransferred)}
-          </div>
-        </div>
-
         <div className="glass-panel p-3">
           <span className="text-[10px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider flex items-center gap-1">
             <ArrowDownRight className="w-3 h-3 text-cyan-500" /> Downloaded
@@ -198,6 +191,13 @@ export const HistoricalView: React.FC = () => {
           </span>
           <div className="mt-0.5 text-lg font-bold font-mono text-purple-600 dark:text-purple-300">
             {formatBytes(totalUl)}
+          </div>
+        </div>
+
+        <div className="glass-panel p-3">
+          <span className="text-[10px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider block">Total Transferred</span>
+          <div className="mt-0.5 text-lg font-bold font-mono text-purple-600 dark:text-purple-300">
+            {formatBytes(totalTransferred)}
           </div>
         </div>
 
