@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  Activity, ArrowDownRight, ArrowUpRight, Cpu, Network, Search, Filter, 
+  Activity, Cpu, Network, Search, Filter, 
   Globe, MessageSquare, Gamepad2, FileDown, Disc, Terminal, Info, X,
   ArrowUp, ArrowDown, ArrowUpDown, Layers, ChevronRight, ChevronDown, Settings2
 } from 'lucide-react';
@@ -16,7 +16,7 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [selectedProcess, setSelectedProcess] = useState<ProcessNetworkStats | null>(null);
 
-  // Grouping, Column Visibility & Sorting State
+  // Grouping, Column Visibility & Persistent Sorting State
   const [isGrouped, setIsGrouped] = useState(true);
   const [showColumnMenu, setShowColumnMenu] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState({
@@ -27,8 +27,22 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
   });
 
   const [expandedApp, setExpandedApp] = useState<string | null>(null);
-  const [sortField, setSortField] = useState<SortField>('download_speed_bps');
-  const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
+
+  // Persistent Sort Field & Direction
+  const [sortField, setSortField] = useState<SortField>(() => {
+    return (localStorage.getItem('netpulse_sort_field') as SortField) || 'download_speed_bps';
+  });
+  const [sortDirection, setSortDirection] = useState<SortDirection>(() => {
+    return (localStorage.getItem('netpulse_sort_direction') as SortDirection) || 'desc';
+  });
+
+  useEffect(() => {
+    localStorage.setItem('netpulse_sort_field', sortField);
+  }, [sortField]);
+
+  useEffect(() => {
+    localStorage.setItem('netpulse_sort_direction', sortDirection);
+  }, [sortDirection]);
 
   const [speedHistory, setSpeedHistory] = useState<{ dl: number; ul: number }[]>([]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -173,77 +187,49 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto p-4 space-y-4">
+    <div className="max-w-7xl mx-auto p-3.5 space-y-3">
       
-      {/* Metric Cards Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="glass-panel p-3.5 relative overflow-hidden">
+      {/* 2-Card Metric Row: Active Apps & Telemetry Engine */}
+      <div className="grid grid-cols-2 gap-3">
+        <div className="glass-panel p-3 relative overflow-hidden">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">Download</span>
-            <div className="p-1.5 rounded-lg bg-cyan-500/10 text-cyan-500 border border-cyan-500/20">
-              <ArrowDownRight className="w-3.5 h-3.5" />
-            </div>
-          </div>
-          <div className="mt-2">
-            <span className="text-xl font-bold font-mono tabular-nums text-cyan-600 dark:text-cyan-300 block tracking-tight">
-              {formatSpeed(summary?.total_download_speed || 0)}
-            </span>
-          </div>
-        </div>
-
-        <div className="glass-panel p-3.5 relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">Upload</span>
-            <div className="p-1.5 rounded-lg bg-purple-500/10 text-purple-500 border border-purple-500/20">
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </div>
-          </div>
-          <div className="mt-2">
-            <span className="text-xl font-bold font-mono tabular-nums text-purple-600 dark:text-purple-300 block tracking-tight">
-              {formatSpeed(summary?.total_upload_speed || 0)}
-            </span>
-          </div>
-        </div>
-
-        <div className="glass-panel p-3.5 relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">Active Apps</span>
-            <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+            <span className="text-[10px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">Active Apps</span>
+            <div className="p-1 rounded-lg bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
               <Cpu className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="mt-2">
+          <div className="mt-1.5">
             <span className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-300">
               {summary?.active_process_count || 0}
             </span>
           </div>
         </div>
 
-        <div className="glass-panel p-3.5 relative overflow-hidden">
+        <div className="glass-panel p-3 relative overflow-hidden">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">Engine</span>
-            <div className="p-1.5 rounded-lg bg-amber-500/10 text-amber-500 border border-amber-500/20">
+            <span className="text-[10px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">Engine</span>
+            <div className="p-1 rounded-lg bg-amber-500/10 text-amber-500 border border-amber-500/20">
               <Network className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="mt-2">
+          <div className="mt-1.5">
             <span className="text-xs font-semibold text-[var(--text-primary)] block truncate">
-              {summary?.engine_name || 'Bandwhich Telemetry'}
+              {summary?.engine_name || 'Kernel Telemetry'}
             </span>
           </div>
         </div>
       </div>
 
       {/* Real-time Throughput Chart */}
-      <div className="glass-panel p-3.5 space-y-2">
+      <div className="glass-panel p-3 space-y-1.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
-            <Activity className="w-4 h-4 text-cyan-500" />
-            <h3 className="text-xs font-semibold text-[var(--text-primary)] uppercase tracking-wider">
+            <Activity className="w-3.5 h-3.5 text-cyan-500" />
+            <h3 className="text-[11px] font-semibold text-[var(--text-primary)] uppercase tracking-wider">
               Real-Time Bandwidth (35s)
             </h3>
           </div>
-          <div className="flex items-center gap-3 text-[11px] font-mono">
+          <div className="flex items-center gap-2.5 text-[10px] font-mono">
             <span className="flex items-center gap-1 text-cyan-600 dark:text-cyan-400 font-medium">
               <span className="w-2 h-2 rounded-full bg-cyan-500 inline-block" /> Down
             </span>
@@ -252,24 +238,24 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
             </span>
           </div>
         </div>
-        <div className="w-full h-28 bg-black/5 dark:bg-gray-950/60 rounded-xl p-1.5 border border-black/5 dark:border-white/5 relative">
-          <canvas ref={canvasRef} width={800} height={100} className="w-full h-full block" />
+        <div className="w-full h-24 bg-black/5 dark:bg-gray-950/60 rounded-xl p-1 border border-black/5 dark:border-white/5 relative">
+          <canvas ref={canvasRef} width={800} height={90} className="w-full h-full block" />
         </div>
       </div>
 
       {/* Process Bandwidth Table Section */}
-      <div className="glass-panel p-4 space-y-3">
+      <div className="glass-panel p-3 space-y-2.5">
         {/* Controls Row: Search, Category Filters, Grouping & Custom Column Picker */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <div className="relative flex-1 sm:w-52">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-44">
               <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
               <input
                 type="text"
                 placeholder="Search..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 bg-black/5 dark:bg-gray-900/80 border border-black/10 dark:border-white/10 rounded-xl text-xs text-[var(--text-primary)] placeholder-gray-500 focus:outline-none focus:border-cyan-500/50"
+                className="w-full pl-8 pr-2.5 py-1 bg-black/5 dark:bg-gray-900/80 border border-black/10 dark:border-white/10 rounded-xl text-xs text-[var(--text-primary)] placeholder-gray-500 focus:outline-none focus:border-cyan-500/50"
               />
             </div>
 
@@ -277,23 +263,23 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
             <button
               onClick={() => setIsGrouped(!isGrouped)}
               title="Group multiple sub-processes under single application"
-              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-all shrink-0 ${
+              className={`flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-semibold border transition-all shrink-0 ${
                 isGrouped
                   ? 'bg-cyan-500/20 text-cyan-600 dark:text-cyan-300 border-cyan-500/30'
                   : 'bg-black/5 dark:bg-gray-900/60 text-[var(--text-secondary)] border-black/10 dark:border-white/10'
               }`}
             >
-              <Layers className="w-3.5 h-3.5" />
-              {isGrouped ? 'Grouped' : 'Single PIDs'}
+              <Layers className="w-3 h-3" />
+              {isGrouped ? 'Grouped' : 'Single'}
             </button>
 
             {/* Column Visibility Menu Button */}
             <div className="relative">
               <button
                 onClick={() => setShowColumnMenu(!showColumnMenu)}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-black/5 dark:bg-gray-900/60 border border-black/10 dark:border-white/10 text-[var(--text-secondary)] hover:text-[var(--text-primary)] shrink-0"
+                className="flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-semibold bg-black/5 dark:bg-gray-900/60 border border-black/10 dark:border-white/10 text-[var(--text-secondary)] hover:text-[var(--text-primary)] shrink-0"
               >
-                <Settings2 className="w-3.5 h-3.5" />
+                <Settings2 className="w-3 h-3" />
                 Columns
               </button>
 
@@ -344,13 +330,13 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
-            <Filter className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+          <div className="flex items-center gap-1 overflow-x-auto w-full sm:w-auto pb-0.5 sm:pb-0">
+            <Filter className="w-3 h-3 text-gray-400 shrink-0" />
             {categories.map((cat) => (
               <button
                 key={cat}
                 onClick={() => setCategoryFilter(cat)}
-                className={`px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap transition-all ${
+                className={`px-1.5 py-0.5 rounded-lg text-[10px] font-medium whitespace-nowrap transition-all ${
                   categoryFilter === cat
                     ? 'bg-cyan-500/20 text-cyan-600 dark:text-cyan-300 border border-cyan-500/30'
                     : 'bg-black/5 dark:bg-gray-900/60 text-[var(--text-secondary)] border border-black/5 dark:border-white/5 hover:text-[var(--text-primary)]'
@@ -365,11 +351,11 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
         {/* Compact Process Table */}
         <div className="overflow-x-auto rounded-xl border border-black/5 dark:border-white/5">
           <table className="w-full text-left text-xs text-[var(--text-primary)]">
-            <thead className="bg-black/5 dark:bg-gray-900/80 text-[11px] uppercase font-semibold text-[var(--text-secondary)] border-b border-black/10 dark:border-white/10 select-none">
+            <thead className="bg-black/5 dark:bg-gray-900/80 text-[10px] uppercase font-semibold text-[var(--text-secondary)] border-b border-black/10 dark:border-white/10 select-none">
               <tr>
                 <th 
                   onClick={() => handleSort('name')}
-                  className="py-2.5 px-3 cursor-pointer hover:text-[var(--text-primary)] transition-colors"
+                  className="py-2 px-2.5 cursor-pointer hover:text-[var(--text-primary)] transition-colors"
                 >
                   Application {getSortIcon('name')}
                 </th>
@@ -377,7 +363,7 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
                 {visibleColumns.pid && (
                   <th 
                     onClick={() => handleSort('pid')}
-                    className="py-2.5 px-3 cursor-pointer hover:text-[var(--text-primary)] transition-colors"
+                    className="py-2 px-2.5 cursor-pointer hover:text-[var(--text-primary)] transition-colors"
                   >
                     PID {getSortIcon('pid')}
                   </th>
@@ -386,7 +372,7 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
                 {visibleColumns.sockets && (
                   <th 
                     onClick={() => handleSort('active_connections')}
-                    className="py-2.5 px-3 cursor-pointer hover:text-[var(--text-primary)] transition-colors"
+                    className="py-2 px-2.5 cursor-pointer hover:text-[var(--text-primary)] transition-colors"
                   >
                     Sockets {getSortIcon('active_connections')}
                   </th>
@@ -395,7 +381,7 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
                 {visibleColumns.speed && (
                   <th 
                     onClick={() => handleSort('download_speed_bps')}
-                    className="py-2.5 px-3 text-right cursor-pointer hover:text-[var(--text-primary)] transition-colors min-w-[130px]"
+                    className="py-2 px-2 text-right cursor-pointer hover:text-[var(--text-primary)] transition-colors min-w-[110px]"
                   >
                     Download {getSortIcon('download_speed_bps')}
                   </th>
@@ -404,29 +390,29 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
                 {visibleColumns.speed && (
                   <th 
                     onClick={() => handleSort('upload_speed_bps')}
-                    className="py-2.5 px-3 text-right cursor-pointer hover:text-[var(--text-primary)] transition-colors min-w-[130px]"
+                    className="py-2 px-2 text-right cursor-pointer hover:text-[var(--text-primary)] transition-colors min-w-[110px]"
                   >
                     Upload {getSortIcon('upload_speed_bps')}
                   </th>
                 )}
 
-                {/* Compact Combined Total Column */}
+                {/* Compact Combined Total Column with Persistent Sorting */}
                 {visibleColumns.totalUsage && (
                   <th 
                     onClick={() => handleSort('total_combined')}
-                    className="py-2.5 px-3 text-right cursor-pointer hover:text-[var(--text-primary)] transition-colors min-w-[110px]"
+                    className="py-2 px-2.5 text-right cursor-pointer hover:text-[var(--text-primary)] transition-colors min-w-[100px]"
                   >
                     Total Usage {getSortIcon('total_combined')}
                   </th>
                 )}
 
-                <th className="py-2.5 px-2 text-center">Info</th>
+                <th className="py-2 px-1 text-center">Info</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-black/5 dark:divide-white/5 font-sans">
               {filteredProcesses.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-6 text-center text-[var(--text-muted)]">
+                  <td colSpan={6} className="py-5 text-center text-[var(--text-muted)] text-xs">
                     No active processes matching filter
                   </td>
                 </tr>
@@ -450,21 +436,20 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
                         className="hover:bg-black/[0.02] dark:hover:bg-white/[0.03] transition-colors cursor-pointer group"
                       >
                         {/* Application Column: Process name + Sub-processes count directly underneath */}
-                        <td className="py-2.5 px-3 font-semibold text-[var(--text-primary)] flex items-center gap-2.5">
-                          <div className="p-1.5 rounded-lg bg-black/5 dark:bg-gray-800 border border-black/10 dark:border-white/10 shrink-0">
+                        <td className="py-2 px-2.5 font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                          <div className="p-1 rounded-lg bg-black/5 dark:bg-gray-800 border border-black/10 dark:border-white/10 shrink-0">
                             {getCategoryIcon(proc.category)}
                           </div>
-                          <div>
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-semibold text-[var(--text-primary)] text-xs">{proc.name}</span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1">
+                              <span className="font-semibold text-[var(--text-primary)] text-xs truncate max-w-[120px] sm:max-w-none">{proc.name}</span>
                               {isGrouped && proc.process_count && proc.process_count > 1 && (
-                                <span className="text-[10px] text-cyan-600 dark:text-cyan-400">
+                                <span className="text-[10px] text-cyan-600 dark:text-cyan-400 shrink-0">
                                   {isExpanded ? <ChevronDown className="w-3 h-3 inline" /> : <ChevronRight className="w-3 h-3 inline" />}
                                 </span>
                               )}
                             </div>
-                            {/* Number of processes listed subtly right under application name */}
-                            <span className="text-[10px] text-[var(--text-secondary)] font-mono block leading-tight">
+                            <span className="text-[10px] text-[var(--text-secondary)] font-mono block leading-none">
                               {isGrouped && proc.process_count && proc.process_count > 1 
                                 ? `${proc.process_count} processes` 
                                 : proc.category}
@@ -473,14 +458,14 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
                         </td>
 
                         {visibleColumns.pid && (
-                          <td className="py-2.5 px-3 font-mono text-[11px] text-[var(--text-secondary)]">
+                          <td className="py-2 px-2.5 font-mono text-[10px] text-[var(--text-secondary)]">
                             {isGrouped && proc.pids ? `Multiple (${proc.pids.length})` : proc.pid}
                           </td>
                         )}
 
                         {visibleColumns.sockets && (
-                          <td className="py-2.5 px-3">
-                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-black/5 dark:bg-gray-800 text-[var(--text-primary)] border border-black/10 dark:border-white/10">
+                          <td className="py-2 px-2.5">
+                            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-black/5 dark:bg-gray-800 text-[var(--text-primary)] border border-black/10 dark:border-white/10">
                               {proc.active_connections}
                             </span>
                           </td>
@@ -488,10 +473,10 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
 
                         {/* Download Speed */}
                         {visibleColumns.speed && (
-                          <td className="py-2.5 px-3 text-right font-mono font-semibold text-cyan-600 dark:text-cyan-300 min-w-[130px]">
+                          <td className="py-2 px-2 text-right font-mono font-semibold text-cyan-600 dark:text-cyan-300 min-w-[110px]">
                             <div className="flex flex-col items-end gap-0.5">
-                              <span className="tabular-nums">{formatSpeed(proc.download_speed_bps)}</span>
-                              <div className="w-20 h-1 bg-black/10 dark:bg-gray-800 rounded-full overflow-hidden">
+                              <span className="tabular-nums text-xs">{formatSpeed(proc.download_speed_bps)}</span>
+                              <div className="w-16 h-1 bg-black/10 dark:bg-gray-800 rounded-full overflow-hidden">
                                 <div
                                   className="h-full bg-cyan-500 transition-all duration-300"
                                   style={{ width: `${dlPct}%` }}
@@ -503,10 +488,10 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
 
                         {/* Upload Speed */}
                         {visibleColumns.speed && (
-                          <td className="py-2.5 px-3 text-right font-mono font-semibold text-purple-600 dark:text-purple-300 min-w-[130px]">
+                          <td className="py-2 px-2 text-right font-mono font-semibold text-purple-600 dark:text-purple-300 min-w-[110px]">
                             <div className="flex flex-col items-end gap-0.5">
-                              <span className="tabular-nums">{formatSpeed(proc.upload_speed_bps)}</span>
-                              <div className="w-20 h-1 bg-black/10 dark:bg-gray-800 rounded-full overflow-hidden">
+                              <span className="tabular-nums text-xs">{formatSpeed(proc.upload_speed_bps)}</span>
+                              <div className="w-16 h-1 bg-black/10 dark:bg-gray-800 rounded-full overflow-hidden">
                                 <div
                                   className="h-full bg-purple-500 transition-all duration-300"
                                   style={{ width: `${ulPct}%` }}
@@ -518,13 +503,13 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
 
                         {/* Compact Stacked Total Usage Column */}
                         {visibleColumns.totalUsage && (
-                          <td className="py-2.5 px-3 text-right font-mono text-[11px] leading-tight min-w-[110px]">
+                          <td className="py-2 px-2.5 text-right font-mono text-[10px] leading-tight min-w-[100px]">
                             <div className="text-cyan-600 dark:text-cyan-400 font-medium">↓ {formatBytes(proc.total_downloaded)}</div>
                             <div className="text-purple-600 dark:text-purple-400 font-medium">↑ {formatBytes(proc.total_uploaded)}</div>
                           </td>
                         )}
 
-                        <td className="py-2.5 px-2 text-center">
+                        <td className="py-2 px-1 text-center">
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
@@ -540,11 +525,11 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
                       {/* Expandable Sub-processes PIDs Row */}
                       {isGrouped && isExpanded && proc.pids && (
                         <tr className="bg-black/[0.03] dark:bg-white/[0.02]">
-                          <td colSpan={6} className="py-2 px-4 text-[11px] font-mono text-[var(--text-secondary)]">
-                            <div className="flex flex-wrap items-center gap-1.5">
+                          <td colSpan={6} className="py-1.5 px-3 text-[10px] font-mono text-[var(--text-secondary)]">
+                            <div className="flex flex-wrap items-center gap-1">
                               <span className="font-semibold text-cyan-500">PIDs ({proc.pids.length}):</span>
                               {proc.pids.map((p) => (
-                                <span key={p} className="px-1.5 py-0.5 bg-black/10 dark:bg-gray-800 rounded border border-black/10 dark:border-white/10">
+                                <span key={p} className="px-1 py-0.2 bg-black/10 dark:bg-gray-800 rounded border border-black/10 dark:border-white/10">
                                   {p}
                                 </span>
                               ))}
@@ -564,15 +549,15 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
       {/* Process Detail Drawer Modal */}
       {selectedProcess && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="glass-panel w-full max-w-lg p-5 space-y-4 animate-in fade-in zoom-in duration-200">
-            <div className="flex items-center justify-between border-b border-black/10 dark:border-white/10 pb-3">
-              <div className="flex items-center gap-3">
-                <div className="p-2 rounded-xl bg-cyan-500/20 text-cyan-500 dark:text-cyan-300 border border-cyan-500/30">
+          <div className="glass-panel w-full max-w-lg p-4 space-y-3 animate-in fade-in zoom-in duration-200">
+            <div className="flex items-center justify-between border-b border-black/10 dark:border-white/10 pb-2.5">
+              <div className="flex items-center gap-2.5">
+                <div className="p-1.5 rounded-xl bg-cyan-500/20 text-cyan-500 dark:text-cyan-300 border border-cyan-500/30">
                   {getCategoryIcon(selectedProcess.category)}
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-[var(--text-primary)]">{selectedProcess.name}</h3>
-                  <span className="text-xs text-[var(--text-secondary)]">
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">{selectedProcess.name}</h3>
+                  <span className="text-[11px] text-[var(--text-secondary)]">
                     {selectedProcess.process_count && selectedProcess.process_count > 1 
                       ? `${selectedProcess.process_count} Sub-processes` 
                       : `PID: ${selectedProcess.pid}`} • {selectedProcess.category}
@@ -583,41 +568,41 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
                 onClick={() => setSelectedProcess(null)}
                 className="p-1 rounded-lg text-gray-400 hover:text-[var(--text-primary)] hover:bg-black/10 dark:hover:bg-white/10"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-xs font-sans">
-              <div className="p-2.5 rounded-xl bg-black/5 dark:bg-gray-900/60 border border-black/5 dark:border-white/5">
+            <div className="grid grid-cols-2 gap-2 text-xs font-sans">
+              <div className="p-2 rounded-xl bg-black/5 dark:bg-gray-900/60 border border-black/5 dark:border-white/5">
                 <span className="text-[10px] text-[var(--text-secondary)] block">Download Rate</span>
-                <span className="text-base font-bold font-mono text-cyan-600 dark:text-cyan-400">
+                <span className="text-sm font-bold font-mono text-cyan-600 dark:text-cyan-400">
                   {formatSpeed(selectedProcess.download_speed_bps)}
                 </span>
               </div>
 
-              <div className="p-2.5 rounded-xl bg-black/5 dark:bg-gray-900/60 border border-black/5 dark:border-white/5">
+              <div className="p-2 rounded-xl bg-black/5 dark:bg-gray-900/60 border border-black/5 dark:border-white/5">
                 <span className="text-[10px] text-[var(--text-secondary)] block">Upload Rate</span>
-                <span className="text-base font-bold font-mono text-purple-600 dark:text-purple-400">
+                <span className="text-sm font-bold font-mono text-purple-600 dark:text-purple-400">
                   {formatSpeed(selectedProcess.upload_speed_bps)}
                 </span>
               </div>
 
-              <div className="p-2.5 rounded-xl bg-black/5 dark:bg-gray-900/60 border border-black/5 dark:border-white/5">
+              <div className="p-2 rounded-xl bg-black/5 dark:bg-gray-900/60 border border-black/5 dark:border-white/5">
                 <span className="text-[10px] text-[var(--text-secondary)] block">Session Downloaded</span>
-                <span className="text-sm font-bold font-mono text-[var(--text-primary)]">
+                <span className="text-xs font-bold font-mono text-[var(--text-primary)]">
                   {formatBytes(selectedProcess.total_downloaded)}
                 </span>
               </div>
 
-              <div className="p-2.5 rounded-xl bg-black/5 dark:bg-gray-900/60 border border-black/5 dark:border-white/5">
+              <div className="p-2 rounded-xl bg-black/5 dark:bg-gray-900/60 border border-black/5 dark:border-white/5">
                 <span className="text-[10px] text-[var(--text-secondary)] block">Session Uploaded</span>
-                <span className="text-sm font-bold font-mono text-[var(--text-primary)]">
+                <span className="text-xs font-bold font-mono text-[var(--text-primary)]">
                   {formatBytes(selectedProcess.total_uploaded)}
                 </span>
               </div>
             </div>
 
-            <div className="p-2.5 rounded-xl bg-black/5 dark:bg-gray-900/40 border border-black/5 dark:border-white/5 text-xs text-[var(--text-secondary)] space-y-1 font-mono">
+            <div className="p-2 rounded-xl bg-black/5 dark:bg-gray-900/40 border border-black/5 dark:border-white/5 text-[11px] text-[var(--text-secondary)] space-y-0.5 font-mono">
               <div>Active Sockets: {selectedProcess.active_connections}</div>
               <div>Sub-process Count: {selectedProcess.process_count || 1}</div>
               {selectedProcess.pids && <div>PIDs: {selectedProcess.pids.join(', ')}</div>}
@@ -626,7 +611,7 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
             <div className="flex justify-end pt-1">
               <button
                 onClick={() => setSelectedProcess(null)}
-                className="px-3.5 py-1.5 rounded-xl bg-gray-200 dark:bg-gray-800 text-[var(--text-primary)] text-xs font-medium hover:bg-gray-300 dark:hover:bg-gray-700 transition-colors"
+                className="px-3 py-1 rounded-xl bg-gray-200 dark:bg-gray-800 text-[var(--text-primary)] text-xs font-medium hover:bg-gray-300 dark:hover:bg-gray-700 transition-colors"
               >
                 Close
               </button>

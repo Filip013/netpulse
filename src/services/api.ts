@@ -129,8 +129,8 @@ export async function fetchNetworkSummary(): Promise<SystemNetworkSummary> {
     session_total_download: mockSessionDl,
     session_total_upload: mockSessionUl,
     active_process_count: mockProcesses.length,
-    engine_name: 'Bandwhich Telemetry Engine',
-    is_privileged: true,
+    engine_name: 'Linux Kernel /proc Telemetry Engine',
+    is_privileged: false,
     processes: mockProcesses,
   };
 }
@@ -210,6 +210,18 @@ export async function fetchDailyHistory(days: number = 7): Promise<DailyAppUsage
     );
   }
   return result;
+}
+
+export async function clearHistory(): Promise<boolean> {
+  if (typeof window !== 'undefined' && (window as any).__TAURI_INTERNALS__) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      return await invoke<boolean>('clear_history');
+    } catch (e) {
+      console.warn('Tauri IPC clear_history failed', e);
+    }
+  }
+  return true;
 }
 
 export function formatBytes(bytes: number, decimals: number = 2): string {
