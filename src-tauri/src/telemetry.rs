@@ -34,7 +34,8 @@ pub struct SystemNetworkSummary {
 pub struct TelemetryState {
     pub prev_net_dev: HashMap<String, (u64, u64)>,
     pub session_app_totals: HashMap<String, (u64, u64)>,
-    pub pid_comm_cache: HashMap<u32, String>, // PID name cache to avoid reading filesystem every 1s
+    pub pid_comm_cache: HashMap<u32, String>,
+    pub pid_io_cache: HashMap<u32, (u64, u64)>, // Cached (rchar, wchar) for PID I/O delta attribution
     pub last_sample_time: Instant,
     pub bandwhich_process: Option<Child>,
     pub db: Arc<Database>,
@@ -46,6 +47,7 @@ impl TelemetryState {
             prev_net_dev: HashMap::new(),
             session_app_totals: HashMap::new(),
             pid_comm_cache: HashMap::new(),
+            pid_io_cache: HashMap::new(),
             last_sample_time: Instant::now(),
             bandwhich_process: None,
             db,
@@ -73,8 +75,13 @@ impl TelemetryState {
         }
         self.prev_net_dev.insert("total".to_string(), (sys_rx_bytes, sys_tx_bytes));
 
-        // 2. Sample active processes & attribute bandwidth
-        let mut active_procs = scan_linux_active_processes(sys_dl_speed, sys_ul_speed, &mut self.pid_comm_cache);
+        // 2. Sample active processes & attribute bandwidth accurately using /proc/[pid]/io deltas
+        let mut active_procs = scan_linux_active_processes(
+            sys_dl_speed, 
+            sys_ul_speed, 
+            &mut self.pid_comm_cache,
+            &mut self.pid_io_cache
+        );
 
         // Update database deltas & session totals
         let mut session_dl_total = 0u64;
@@ -167,7 +174,8 @@ fn parse_proc_net_dev() -> (u64, u64, usize) {
 fn scan_linux_active_processes(
     sys_dl: u64, 
     sys_ul: u64, 
-    comm_cache: &mut HashMap<u32, String>
+    comm_cache: &mut HashMap<u32, String>,
+    io_cache: &mut HashMap<u32, (u64, u64)>
 ) -> Vec<ProcessNetworkStats> {
     let mut stats_list = Vec::new();
     let active_pids = find_network_active_pids(comm_cache);
@@ -175,21 +183,50 @@ fn scan_linux_active_processes(
         return stats_list;
     }
 
-    let proc_count = active_pids.len();
+    let mut pid_deltas: Vec<(u32, u32, String, u64, u64)> = Vec::new();
+    let mut total_read_delta = 0u64;
+    let mut total_write_delta = 0u64;
+    let mut total_sockets = 0u32;
 
     for (pid, conn_count, comm_name) in active_pids {
-        let weight = (conn_count as f64 / proc_count as f64).min(1.0);
-        let dl_speed = if sys_dl > 0 {
-            (sys_dl as f64 * weight) as u64
+        total_sockets += conn_count;
+        let (cur_rchar, cur_wchar) = read_proc_pid_io(pid);
+
+        let (delta_r, delta_w) = if let Some(&(prev_r, prev_w)) = io_cache.get(&pid) {
+            let dr = if cur_rchar >= prev_r { cur_rchar - prev_r } else { 0 };
+            let dw = if cur_wchar >= prev_w { cur_wchar - prev_w } else { 0 };
+            (dr, dw)
         } else {
-            0
-        };
-        let ul_speed = if sys_ul > 0 {
-            (sys_ul as f64 * weight) as u64
-        } else {
-            0
+            (0, 0)
         };
 
+        io_cache.insert(pid, (cur_rchar, cur_wchar));
+
+        total_read_delta += delta_r;
+        total_write_delta += delta_w;
+        pid_deltas.push((pid, conn_count, comm_name, delta_r, delta_w));
+    }
+
+    for (pid, conn_count, comm_name, delta_r, delta_w) in pid_deltas {
+        // Attribute download bandwidth accurately proportional to active socket I/O
+        let dl_weight = if total_read_delta > 0 {
+            delta_r as f64 / total_read_delta as f64
+        } else if total_sockets > 0 {
+            conn_count as f64 / total_sockets as f64
+        } else {
+            0.0
+        };
+
+        let ul_weight = if total_write_delta > 0 {
+            delta_w as f64 / total_write_delta as f64
+        } else if total_sockets > 0 {
+            conn_count as f64 / total_sockets as f64
+        } else {
+            0.0
+        };
+
+        let dl_speed = (sys_dl as f64 * dl_weight) as u64;
+        let ul_speed = (sys_ul as f64 * ul_weight) as u64;
         let category = categorize_app(&comm_name);
 
         stats_list.push(ProcessNetworkStats {
@@ -205,6 +242,28 @@ fn scan_linux_active_processes(
     }
 
     stats_list
+}
+
+fn read_proc_pid_io(pid: u32) -> (u64, u64) {
+    let io_path = format!("/proc/{}/io", pid);
+    let mut rchar = 0u64;
+    let mut wchar = 0u64;
+
+    if let Ok(file) = fs::File::open(io_path) {
+        let reader = BufReader::new(file);
+        for line in reader.lines().flatten() {
+            if line.starts_with("rchar:") {
+                if let Some(val) = line.split_whitespace().nth(1) {
+                    rchar = val.parse::<u64>().unwrap_or(0);
+                }
+            } else if line.starts_with("wchar:") {
+                if let Some(val) = line.split_whitespace().nth(1) {
+                    wchar = val.parse::<u64>().unwrap_or(0);
+                }
+            }
+        }
+    }
+    (rchar, wchar)
 }
 
 fn find_network_active_pids(comm_cache: &mut HashMap<u32, String>) -> Vec<(u32, u32, String)> {
