@@ -36,6 +36,8 @@ pub struct TelemetryState {
     pub session_app_totals: HashMap<String, (u64, u64)>,
     pub pid_comm_cache: HashMap<u32, String>,
     pub pid_io_cache: HashMap<u32, (u64, u64)>, // Cached (rchar, write_bytes/wchar) for PID I/O delta attribution
+    pub session_dl_total: u64,
+    pub session_ul_total: u64,
     pub last_sample_time: Instant,
     pub bandwhich_process: Option<Child>,
     pub db: Arc<Database>,
@@ -43,15 +45,31 @@ pub struct TelemetryState {
 
 impl TelemetryState {
     pub fn new(db: Arc<Database>) -> Self {
+        let session_app_totals = db.get_today_usage_map().unwrap_or_default();
+        let mut session_dl_total = 0u64;
+        let mut session_ul_total = 0u64;
+        for (dl, ul) in session_app_totals.values() {
+            session_dl_total += dl;
+            session_ul_total += ul;
+        }
+
         Self {
             prev_net_dev: HashMap::new(),
-            session_app_totals: HashMap::new(),
+            session_app_totals,
+            session_dl_total,
+            session_ul_total,
             pid_comm_cache: HashMap::new(),
             pid_io_cache: HashMap::new(),
             last_sample_time: Instant::now(),
             bandwhich_process: None,
             db,
         }
+    }
+
+    pub fn clear_session_totals(&mut self) {
+        self.session_app_totals.clear();
+        self.session_dl_total = 0;
+        self.session_ul_total = 0;
     }
 
     pub fn get_telemetry_snapshot(&mut self) -> SystemNetworkSummary {
@@ -84,8 +102,6 @@ impl TelemetryState {
         );
 
         // Update database deltas & session totals
-        let mut session_dl_total = 0u64;
-        let mut session_ul_total = 0u64;
         let mut batch_deltas = Vec::new();
 
         for proc_stat in &mut active_procs {
@@ -101,8 +117,8 @@ impl TelemetryState {
             proc_stat.total_downloaded = entry.0;
             proc_stat.total_uploaded = entry.1;
 
-            session_dl_total += entry.0;
-            session_ul_total += entry.1;
+            self.session_dl_total += delta_dl;
+            self.session_ul_total += delta_ul;
 
             if delta_dl > 0 || delta_ul > 0 {
                 batch_deltas.push(AppUsageDelta {
@@ -133,8 +149,8 @@ impl TelemetryState {
         SystemNetworkSummary {
             total_download_speed: sys_dl_speed,
             total_upload_speed: sys_ul_speed,
-            session_total_download: session_dl_total,
-            session_total_upload: session_ul_total,
+            session_total_download: self.session_dl_total,
+            session_total_upload: self.session_ul_total,
             active_process_count: active_procs.len(),
             engine_name: engine.to_string(),
             is_privileged: is_bandwhich_running,

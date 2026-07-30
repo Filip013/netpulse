@@ -32,7 +32,11 @@ fn get_daily_history(state: State<'_, AppState>, days: u32) -> Result<Vec<DailyA
 
 #[tauri::command]
 fn clear_history(state: State<'_, AppState>) -> Result<(), String> {
-    state.db.clear_all_history().map_err(|e| e.to_string())
+    state.db.clear_all_history().map_err(|e| e.to_string())?;
+    if let Ok(mut telemetry) = state.telemetry.lock() {
+        telemetry.clear_session_totals();
+    }
+    Ok(())
 }
 
 fn main() {

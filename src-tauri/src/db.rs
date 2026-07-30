@@ -178,6 +178,32 @@ impl Database {
         Ok(results)
     }
 
+    pub fn get_today_usage_map(&self) -> Result<std::collections::HashMap<String, (u64, u64)>> {
+        let conn = self.conn.lock().unwrap();
+        let today_str = chrono::Local::now().format("%Y-%m-%d").to_string();
+        
+        let mut stmt = conn.prepare(
+            "SELECT app_name, download_bytes, upload_bytes 
+             FROM daily_app_usage 
+             WHERE date_str = ?1"
+        )?;
+        
+        let rows = stmt.query_map(params![today_str], |row| {
+            let app_name: String = row.get(0)?;
+            let dl: i64 = row.get(1)?;
+            let ul: i64 = row.get(2)?;
+            Ok((app_name, (dl as u64, ul as u64)))
+        })?;
+        
+        let mut map = std::collections::HashMap::new();
+        for r in rows {
+            if let Ok((app, (dl, ul))) = r {
+                map.insert(app, (dl, ul));
+            }
+        }
+        Ok(map)
+    }
+
     pub fn clear_all_history(&self) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute("DELETE FROM app_cumulative_usage;", [])?;
