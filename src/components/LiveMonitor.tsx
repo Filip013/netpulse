@@ -80,6 +80,7 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
     localStorage.setItem('netpulse_sort_direction', sortDirection);
   }, [sortDirection]);
 
+  // 60-Second (1 Minute) Speed History Chart Buffer
   const [speedHistory, setSpeedHistory] = useState<{ dl: number; ul: number }[]>([]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -87,7 +88,7 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
     if (summary) {
       setSpeedHistory((prev) => {
         const next = [...prev, { dl: summary.total_download_speed, ul: summary.total_upload_speed }];
-        return next.slice(-35);
+        return next.slice(-60); // 60 seconds (1 Minute)
       });
     }
   }, [summary]);
@@ -256,13 +257,13 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
         </div>
       </div>
 
-      {/* Real-time Throughput Chart */}
+      {/* Real-time Throughput Chart (60 Seconds / 1 Minute) */}
       <div className="glass-panel p-3 space-y-1.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
             <Activity className="w-3.5 h-3.5 text-cyan-500" />
             <h3 className="text-[11px] font-semibold text-[var(--text-primary)] uppercase tracking-wider">
-              Real-Time Bandwidth (35s)
+              Real-Time Bandwidth (60s / 1 Min)
             </h3>
           </div>
           <div className="flex items-center gap-2.5 text-[10px] font-mono">
@@ -447,14 +448,14 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
                   </th>
                 )}
 
-                {/* Compact Combined Total Column with Resizable Handle */}
+                {/* Compact Combined Total Column */}
                 {visibleColumns.totalUsage && (
                   <th 
                     onClick={() => handleSort('total_combined')}
                     style={{ width: `${colWidths.total}px` }}
                     className="py-2 px-2.5 text-right cursor-pointer hover:text-[var(--text-primary)] transition-colors relative group"
                   >
-                    Total Usage {getSortIcon('total_combined')}
+                    Today Usage {getSortIcon('total_combined')}
                     <div
                       onMouseDown={(e) => handleMouseDown('total', e)}
                       className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-cyan-500/50 opacity-0 group-hover:opacity-100"
@@ -557,7 +558,7 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
                           </td>
                         )}
 
-                        {/* Compact Stacked Total Usage Column */}
+                        {/* Compact Stacked Today Usage Column */}
                         {visibleColumns.totalUsage && (
                           <td style={{ width: `${colWidths.total}px` }} className="py-2 px-2.5 text-right font-mono text-[10px] leading-tight">
                             <div className="text-cyan-600 dark:text-cyan-400 font-medium">↓ {formatBytes(proc.total_downloaded)}</div>
@@ -644,14 +645,14 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
               </div>
 
               <div className="p-2 rounded-xl bg-black/5 dark:bg-gray-900/60 border border-black/5 dark:border-white/5">
-                <span className="text-[10px] text-[var(--text-secondary)] block">Session Downloaded</span>
+                <span className="text-[10px] text-[var(--text-secondary)] block">Today Downloaded</span>
                 <span className="text-xs font-bold font-mono text-[var(--text-primary)]">
                   {formatBytes(selectedProcess.total_downloaded)}
                 </span>
               </div>
 
               <div className="p-2 rounded-xl bg-black/5 dark:bg-gray-900/60 border border-black/5 dark:border-white/5">
-                <span className="text-[10px] text-[var(--text-secondary)] block">Session Uploaded</span>
+                <span className="text-[10px] text-[var(--text-secondary)] block">Today Uploaded</span>
                 <span className="text-xs font-bold font-mono text-[var(--text-primary)]">
                   {formatBytes(selectedProcess.total_uploaded)}
                 </span>

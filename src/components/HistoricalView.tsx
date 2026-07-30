@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Database, HardDrive, Calendar, PieChart, ArrowDownRight, ArrowUpRight, Filter } from 'lucide-react';
 import type { HistoricalUsageRecord } from '../types';
 import { fetchHistoricalSummary, formatBytes } from '../services/api';
@@ -15,6 +15,43 @@ export const HistoricalView: React.FC = () => {
 
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
+
+  // Resizable Column Widths State
+  const [colWidths, setColWidths] = useState({
+    app: 160,
+    downloaded: 110,
+    uploaded: 110,
+    total: 100,
+    lastActive: 90,
+  });
+
+  const resizingCol = useRef<string | null>(null);
+  const startX = useRef<number>(0);
+  const startWidth = useRef<number>(0);
+
+  const handleMouseDown = (colKey: keyof typeof colWidths, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    resizingCol.current = colKey;
+    startX.current = e.clientX;
+    startWidth.current = colWidths[colKey];
+
+    const handleMouseMove = (moveEvt: MouseEvent) => {
+      if (!resizingCol.current) return;
+      const delta = moveEvt.clientX - startX.current;
+      const newW = Math.max(70, startWidth.current + delta);
+      setColWidths((prev) => ({ ...prev, [resizingCol.current as keyof typeof colWidths]: newW }));
+    };
+
+    const handleMouseUp = () => {
+      resizingCol.current = null;
+      document.removeEventListener('mousemove', handleMouseMove);
+      document.removeEventListener('mouseup', handleMouseUp);
+    };
+
+    document.addEventListener('mousemove', handleMouseMove);
+    document.addEventListener('mouseup', handleMouseUp);
+  };
 
   useEffect(() => {
     localStorage.setItem('netpulse_history_timeframe', timeframe);
@@ -75,7 +112,7 @@ export const HistoricalView: React.FC = () => {
             <button
               onClick={() => setTimeframe('today')}
               className={`px-2 py-0.5 rounded-lg font-medium transition-all ${
-                timeframe === 'today' ? 'bg-purple-500/20 text-purple-600 dark:text-purple-300 border border-purple-500/30' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                timeframe === 'today' ? 'bg-purple-500/20 text-purple-600 dark:text-purple-300 border border-purple-500/30 font-semibold' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               Today
@@ -83,7 +120,7 @@ export const HistoricalView: React.FC = () => {
             <button
               onClick={() => setTimeframe('7d')}
               className={`px-2 py-0.5 rounded-lg font-medium transition-all ${
-                timeframe === '7d' ? 'bg-purple-500/20 text-purple-600 dark:text-purple-300 border border-purple-500/30' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                timeframe === '7d' ? 'bg-purple-500/20 text-purple-600 dark:text-purple-300 border border-purple-500/30 font-semibold' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               7 Days
@@ -91,7 +128,7 @@ export const HistoricalView: React.FC = () => {
             <button
               onClick={() => setTimeframe('month')}
               className={`px-2 py-0.5 rounded-lg font-medium transition-all ${
-                timeframe === 'month' ? 'bg-purple-500/20 text-purple-600 dark:text-purple-300 border border-purple-500/30' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                timeframe === 'month' ? 'bg-purple-500/20 text-purple-600 dark:text-purple-300 border border-purple-500/30 font-semibold' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               Current Month
@@ -99,7 +136,7 @@ export const HistoricalView: React.FC = () => {
             <button
               onClick={() => setTimeframe('30d')}
               className={`px-2 py-0.5 rounded-lg font-medium transition-all ${
-                timeframe === '30d' ? 'bg-purple-500/20 text-purple-600 dark:text-purple-300 border border-purple-500/30' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                timeframe === '30d' ? 'bg-purple-500/20 text-purple-600 dark:text-purple-300 border border-purple-500/30 font-semibold' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               30 Days
@@ -107,7 +144,7 @@ export const HistoricalView: React.FC = () => {
             <button
               onClick={() => setTimeframe('custom')}
               className={`px-2 py-0.5 rounded-lg font-medium transition-all ${
-                timeframe === 'custom' ? 'bg-purple-500/20 text-purple-600 dark:text-purple-300 border border-purple-500/30' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                timeframe === 'custom' ? 'bg-purple-500/20 text-purple-600 dark:text-purple-300 border border-purple-500/30 font-semibold' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               Custom
@@ -213,7 +250,7 @@ export const HistoricalView: React.FC = () => {
         </div>
       </div>
 
-      {/* Compact Database History Table */}
+      {/* Resizable Database History Table */}
       <div className="glass-panel p-3.5 space-y-2">
         <div className="flex items-center justify-between">
           <h3 className="text-[11px] font-semibold text-[var(--text-primary)] uppercase tracking-wider">
@@ -223,13 +260,58 @@ export const HistoricalView: React.FC = () => {
 
         <div className="overflow-x-auto rounded-xl border border-black/5 dark:border-white/5">
           <table className="w-full text-left text-xs text-[var(--text-primary)]">
-            <thead className="bg-black/5 dark:bg-gray-900/80 text-[10px] uppercase font-semibold text-[var(--text-secondary)] border-b border-black/10 dark:border-white/10">
+            <thead className="bg-black/5 dark:bg-gray-900/80 text-[10px] uppercase font-semibold text-[var(--text-secondary)] border-b border-black/10 dark:border-white/10 select-none">
               <tr>
-                <th className="py-2 px-2.5">Application</th>
-                <th className="py-2 px-2 text-right">Downloaded</th>
-                <th className="py-2 px-2 text-right">Uploaded</th>
-                <th className="py-2 px-2 text-right">Total Usage</th>
-                <th className="py-2 px-2.5 text-right">Last Active</th>
+                <th 
+                  style={{ width: `${colWidths.app}px` }}
+                  className="py-2 px-2.5 relative group"
+                >
+                  Application
+                  <div
+                    onMouseDown={(e) => handleMouseDown('app', e)}
+                    className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-purple-500/50 opacity-0 group-hover:opacity-100"
+                  />
+                </th>
+                <th 
+                  style={{ width: `${colWidths.downloaded}px` }}
+                  className="py-2 px-2 text-right relative group"
+                >
+                  Downloaded
+                  <div
+                    onMouseDown={(e) => handleMouseDown('downloaded', e)}
+                    className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-purple-500/50 opacity-0 group-hover:opacity-100"
+                  />
+                </th>
+                <th 
+                  style={{ width: `${colWidths.uploaded}px` }}
+                  className="py-2 px-2 text-right relative group"
+                >
+                  Uploaded
+                  <div
+                    onMouseDown={(e) => handleMouseDown('uploaded', e)}
+                    className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-purple-500/50 opacity-0 group-hover:opacity-100"
+                  />
+                </th>
+                <th 
+                  style={{ width: `${colWidths.total}px` }}
+                  className="py-2 px-2 text-right relative group"
+                >
+                  Total Usage
+                  <div
+                    onMouseDown={(e) => handleMouseDown('total', e)}
+                    className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-purple-500/50 opacity-0 group-hover:opacity-100"
+                  />
+                </th>
+                <th 
+                  style={{ width: `${colWidths.lastActive}px` }}
+                  className="py-2 px-2.5 text-right relative group"
+                >
+                  Last Active
+                  <div
+                    onMouseDown={(e) => handleMouseDown('lastActive', e)}
+                    className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-purple-500/50 opacity-0 group-hover:opacity-100"
+                  />
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-black/5 dark:divide-white/5 font-sans">
@@ -237,20 +319,20 @@ export const HistoricalView: React.FC = () => {
                 const total = rec.total_download_bytes + rec.total_upload_bytes;
                 return (
                   <tr key={rec.id} className="hover:bg-black/[0.02] dark:hover:bg-white/[0.02]">
-                    <td className="py-2 px-2.5 font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                    <td style={{ width: `${colWidths.app}px` }} className="py-2 px-2.5 font-semibold text-[var(--text-primary)] flex items-center gap-1.5 overflow-hidden">
                       <HardDrive className="w-3.5 h-3.5 text-gray-400 shrink-0" />
-                      <span className="text-[var(--text-primary)] font-medium truncate max-w-[110px] sm:max-w-none">{rec.app_name}</span>
+                      <span className="text-[var(--text-primary)] font-medium truncate">{rec.app_name}</span>
                     </td>
-                    <td className="py-2 px-2 text-right font-mono text-[11px] text-cyan-600 dark:text-cyan-300">
+                    <td style={{ width: `${colWidths.downloaded}px` }} className="py-2 px-2 text-right font-mono text-[11px] text-cyan-600 dark:text-cyan-300">
                       {formatBytes(rec.total_download_bytes)}
                     </td>
-                    <td className="py-2 px-2 text-right font-mono text-[11px] text-purple-600 dark:text-purple-300">
+                    <td style={{ width: `${colWidths.uploaded}px` }} className="py-2 px-2 text-right font-mono text-[11px] text-purple-600 dark:text-purple-300">
                       {formatBytes(rec.total_upload_bytes)}
                     </td>
-                    <td className="py-2 px-2 text-right font-mono text-[11px] font-bold text-[var(--text-primary)]">
+                    <td style={{ width: `${colWidths.total}px` }} className="py-2 px-2 text-right font-mono text-[11px] font-bold text-[var(--text-primary)]">
                       {formatBytes(total)}
                     </td>
-                    <td className="py-2 px-2.5 text-right text-[10px] text-[var(--text-secondary)] font-mono">
+                    <td style={{ width: `${colWidths.lastActive}px` }} className="py-2 px-2.5 text-right text-[10px] text-[var(--text-secondary)] font-mono">
                       {new Date(rec.last_seen_timestamp * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </td>
                   </tr>

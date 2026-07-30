@@ -13,7 +13,7 @@ export function App() {
   // Theme Manager ('system' | 'dark' | 'light')
   const [theme, setTheme] = useState<ThemeMode>('system');
 
-  // Disable Right-Click Context Menu (Back, Forward, Reload) globally
+  // Disable Right-Click Context Menu globally
   useEffect(() => {
     const handleContextMenu = (e: MouseEvent) => {
       e.preventDefault();
@@ -82,14 +82,14 @@ export function App() {
         setTheme={setTheme}
       />
 
-      <main className="pb-12">
+      <main className="pb-10">
         {activeTab === 'live' && <LiveMonitor summary={summary} />}
         {activeTab === 'history' && <HistoricalView />}
         {activeTab === 'settings' && <SettingsView theme={theme} setTheme={setTheme} />}
       </main>
 
-      <footer className="w-full py-3 text-center text-[11px] text-[var(--text-secondary)] border-t border-black/5 dark:border-white/5 font-mono">
-        NetPulse • Linux Process Bandwidth & Data Usage Monitor • Vibe coded with Antigravity AI
+      <footer className="w-full py-2.5 text-center text-[11px] text-[var(--text-secondary)] border-t border-black/5 dark:border-white/5 font-mono">
+        NetPulse v0.1 • Linux Process Bandwidth & Data Usage Monitor
       </footer>
     </div>
   );

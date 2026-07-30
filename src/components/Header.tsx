@@ -80,7 +80,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab, summary
           </div>
         </div>
 
-        {/* LINE 3: Navigation Bar (Below Speed Badges) */}
+        {/* LINE 3: Navigation Bar with Harmonious Settings Glow Selection */}
         <nav className="flex items-center p-1 bg-black/5 dark:bg-gray-900/80 rounded-xl border border-black/10 dark:border-white/10 w-full justify-between">
           <button
             onClick={() => setActiveTab('live')}
@@ -110,7 +110,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab, summary
             onClick={() => setActiveTab('settings')}
             className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
               activeTab === 'settings'
-                ? 'bg-gray-200 dark:bg-gray-800 text-[var(--text-primary)] border border-gray-300 dark:border-gray-700 font-semibold'
+                ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300 border border-amber-500/30 shadow-sm font-semibold'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-black/5 dark:hover:bg-white/5'
             }`}
           >
