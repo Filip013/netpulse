@@ -33,8 +33,8 @@ export function groupProcesses(processes: ProcessNetworkStats[]): ProcessNetwork
       const existing = groups.get(normName)!;
       existing.download_speed_bps += proc.download_speed_bps;
       existing.upload_speed_bps += proc.upload_speed_bps;
-      existing.total_downloaded += proc.total_downloaded;
-      existing.total_uploaded += proc.total_uploaded;
+      existing.total_downloaded = Math.max(existing.total_downloaded, proc.total_downloaded);
+      existing.total_uploaded = Math.max(existing.total_uploaded, proc.total_uploaded);
       existing.active_connections += proc.active_connections;
       existing.process_count = (existing.process_count || 1) + 1;
       existing.pids?.push(proc.pid);
