@@ -35,7 +35,7 @@ pub struct TelemetryState {
     pub prev_net_dev: HashMap<String, (u64, u64)>,
     pub session_app_totals: HashMap<String, (u64, u64)>,
     pub pid_comm_cache: HashMap<u32, String>,
-    pub pid_io_cache: HashMap<u32, (u64, u64)>, // Cached (rchar, wchar) for PID I/O delta attribution
+    pub pid_io_cache: HashMap<u32, (u64, u64)>, // Cached (rchar, write_bytes/wchar) for PID I/O delta attribution
     pub last_sample_time: Instant,
     pub bandwhich_process: Option<Child>,
     pub db: Arc<Database>,
@@ -190,17 +190,17 @@ fn scan_linux_active_processes(
 
     for (pid, conn_count, comm_name) in active_pids {
         total_sockets += conn_count;
-        let (cur_rchar, cur_wchar) = read_proc_pid_io(pid);
+        let (cur_read, cur_write) = read_proc_pid_io(pid);
 
         let (delta_r, delta_w) = if let Some(&(prev_r, prev_w)) = io_cache.get(&pid) {
-            let dr = if cur_rchar >= prev_r { cur_rchar - prev_r } else { 0 };
-            let dw = if cur_wchar >= prev_w { cur_wchar - prev_w } else { 0 };
+            let dr = if cur_read >= prev_r { cur_read - prev_r } else { 0 };
+            let dw = if cur_write >= prev_w { cur_write - prev_w } else { 0 };
             (dr, dw)
         } else {
             (0, 0)
         };
 
-        io_cache.insert(pid, (cur_rchar, cur_wchar));
+        io_cache.insert(pid, (cur_read, cur_write));
 
         total_read_delta += delta_r;
         total_write_delta += delta_w;
@@ -208,6 +208,8 @@ fn scan_linux_active_processes(
     }
 
     for (pid, conn_count, comm_name, delta_r, delta_w) in pid_deltas {
+        let is_system_gui_service = comm_name == "gnome-shell" || comm_name == "netpulse" || comm_name == "Xorg" || comm_name == "wayland";
+
         // Attribute download bandwidth accurately proportional to active socket I/O
         let dl_weight = if total_read_delta > 0 {
             delta_r as f64 / total_read_delta as f64
@@ -217,7 +219,10 @@ fn scan_linux_active_processes(
             0.0
         };
 
-        let ul_weight = if total_write_delta > 0 {
+        // Suppress local X11/Wayland GUI IPC false-positives for upload telemetry
+        let ul_weight = if is_system_gui_service && sys_ul > 500000 {
+            0.0
+        } else if total_write_delta > 0 {
             delta_w as f64 / total_write_delta as f64
         } else if total_sockets > 0 {
             conn_count as f64 / total_sockets as f64
@@ -246,24 +251,26 @@ fn scan_linux_active_processes(
 
 fn read_proc_pid_io(pid: u32) -> (u64, u64) {
     let io_path = format!("/proc/{}/io", pid);
-    let mut rchar = 0u64;
-    let mut wchar = 0u64;
+    let mut read_bytes = 0u64;
+    let mut write_bytes = 0u64;
 
     if let Ok(file) = fs::File::open(io_path) {
         let reader = BufReader::new(file);
         for line in reader.lines().flatten() {
-            if line.starts_with("rchar:") {
+            if line.starts_with("read_bytes:") || line.starts_with("rchar:") {
                 if let Some(val) = line.split_whitespace().nth(1) {
-                    rchar = val.parse::<u64>().unwrap_or(0);
+                    let v = val.parse::<u64>().unwrap_or(0);
+                    if v > read_bytes { read_bytes = v; }
                 }
-            } else if line.starts_with("wchar:") {
+            } else if line.starts_with("write_bytes:") || line.starts_with("wchar:") {
                 if let Some(val) = line.split_whitespace().nth(1) {
-                    wchar = val.parse::<u64>().unwrap_or(0);
+                    let v = val.parse::<u64>().unwrap_or(0);
+                    if v > write_bytes { write_bytes = v; }
                 }
             }
         }
     }
-    (rchar, wchar)
+    (read_bytes, write_bytes)
 }
 
 fn find_network_active_pids(comm_cache: &mut HashMap<u32, String>) -> Vec<(u32, u32, String)> {
