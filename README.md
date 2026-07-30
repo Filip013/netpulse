@@ -31,12 +31,24 @@ NetPulse provides a clean, responsive desktop interface with auto-detected dark/
 ## ✨ Features
 
 - 📊 **Real-Time Process Bandwidth Tracking**: Live download and upload speed monitoring per process.
+- 🛡️ **Dual Telemetry Engine (Bandwhich & Kernel `/proc`)**: Supports privileged packet-level tracing via `bandwhich` for 100% accurate per-process upload attribution without false-positive IPC noise.
 - 🗂️ **Multi-Process Application Grouping**: Aggregates sub-processes (e.g. Chrome/Firefox instances) into clean parent rows with process counts.
 - 📈 **SQLite Historical Data Analytics**: Logs network usage into local SQLite WAL database with Daily, Weekly, Current Month, and Custom Date Range filters.
-- ⚙️ **Kernel `/proc` Telemetry**: Real-time process socket tracking and bandwhich tracing engine.
 - 🎨 **Adaptive Light & Dark Themes**: Auto-detects system theme with manual overrides.
 - 📐 **Narrow Sidebar Layout**: Optimized default window dimensions (580px width) for docked side-by-side desktop monitoring.
 - 🎛️ **Customizable & Persistent Table Columns**: Toggle and save preferences for PIDs, Sockets, Speed Rates, or Total Transferred bytes.
+
+---
+
+## ⚡ Privileged Telemetry Setup (Bandwhich)
+
+NetPulse includes built-in support for **Bandwhich** to provide precise packet-level attribution. To grant `bandwhich` raw network sniffing capabilities without running the app as `root`:
+
+```bash
+sudo setcap cap_net_raw,cap_net_admin+eip $(which bandwhich)
+```
+
+Once granted, NetPulse automatically detects `bandwhich` on startup and displays `✓ Privileged` in the top header.
 
 ---
 

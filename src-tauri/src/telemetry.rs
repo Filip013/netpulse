@@ -128,6 +128,7 @@ impl TelemetryState {
         let mut sys_dl_speed = 0u64;
         let mut sys_ul_speed = 0u64;
         let mut active_procs = Vec::new();
+        let running_names = get_running_process_names();
 
         if is_privileged {
             let stats = self.bandwhich_stats.lock().unwrap().clone();
@@ -142,6 +143,15 @@ impl TelemetryState {
             }
 
             for name in all_apps {
+                let name_lower = name.to_lowercase();
+                let is_running = running_names.contains(&name_lower)
+                    || stats.contains_key(&name)
+                    || running_names.iter().any(|r| r.starts_with(&name_lower) || name_lower.starts_with(r));
+
+                if !is_running {
+                    continue; // Process has exited and is no longer in memory
+                }
+
                 let (dl, ul, conns) = stats.get(&name).cloned().unwrap_or((0, 0, 0));
                 sys_dl_speed += dl;
                 sys_ul_speed += ul;
@@ -180,22 +190,28 @@ impl TelemetryState {
                 &mut self.pid_io_cache
             );
 
-            // Also keep any app that has been active in session_app_totals
+            // Also keep any app that has been active in session_app_totals IF it is currently running in memory
             let existing_names: std::collections::HashSet<String> = active_procs.iter().map(|p| p.name.clone()).collect();
             let mut pseudo_pid = 20000;
             for (app_name, _totals) in &self.session_app_totals {
                 if !existing_names.contains(app_name) {
-                    active_procs.push(ProcessNetworkStats {
-                        pid: pseudo_pid,
-                        name: app_name.clone(),
-                        download_speed_bps: 0,
-                        upload_speed_bps: 0,
-                        total_downloaded: 0,
-                        total_uploaded: 0,
-                        active_connections: 0,
-                        category: categorize_app(app_name),
-                    });
-                    pseudo_pid += 1;
+                    let app_lower = app_name.to_lowercase();
+                    let is_running = running_names.contains(&app_lower)
+                        || running_names.iter().any(|r| r.starts_with(&app_lower) || app_lower.starts_with(r));
+
+                    if is_running {
+                        active_procs.push(ProcessNetworkStats {
+                            pid: pseudo_pid,
+                            name: app_name.clone(),
+                            download_speed_bps: 0,
+                            upload_speed_bps: 0,
+                            total_downloaded: 0,
+                            total_uploaded: 0,
+                            active_connections: 0,
+                            category: categorize_app(app_name),
+                        });
+                        pseudo_pid += 1;
+                    }
                 }
             }
         }
@@ -281,6 +297,30 @@ fn check_bandwhich_privileged() -> bool {
     }
 
     false
+}
+
+fn get_running_process_names() -> std::collections::HashSet<String> {
+    let mut names = std::collections::HashSet::new();
+    if let Ok(entries) = fs::read_dir("/proc") {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                if name.parse::<u32>().is_ok() {
+                    let comm_path = path.join("comm");
+                    if let Ok(comm) = fs::read_to_string(comm_path) {
+                        let trimmed = comm.trim().to_lowercase();
+                        if !trimmed.is_empty() {
+                            names.insert(trimmed);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    names
 }
 
 fn parse_proc_net_dev() -> (u64, u64, usize) {
