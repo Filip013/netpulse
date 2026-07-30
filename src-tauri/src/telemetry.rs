@@ -1,0 +1,275 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::process::Child;
+use std::sync::Arc;
+use std::time::Instant;
+use crate::db::{AppUsageDelta, Database};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProcessNetworkStats {
+    pub pid: u32,
+    pub name: String,
+    pub download_speed_bps: u64,
+    pub upload_speed_bps: u64,
+    pub total_downloaded: u64,
+    pub total_uploaded: u64,
+    pub active_connections: u32,
+    pub category: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SystemNetworkSummary {
+    pub total_download_speed: u64,
+    pub total_upload_speed: u64,
+    pub session_total_download: u64,
+    pub session_total_upload: u64,
+    pub active_process_count: usize,
+    pub engine_name: String,
+    pub is_privileged: bool,
+    pub processes: Vec<ProcessNetworkStats>,
+}
+
+pub struct TelemetryState {
+    pub prev_net_dev: HashMap<String, (u64, u64)>,
+    pub session_app_totals: HashMap<String, (u64, u64)>,
+    pub pid_comm_cache: HashMap<u32, String>, // PID name cache to avoid reading filesystem every 1s
+    pub last_sample_time: Instant,
+    pub bandwhich_process: Option<Child>,
+    pub db: Arc<Database>,
+}
+
+impl TelemetryState {
+    pub fn new(db: Arc<Database>) -> Self {
+        Self {
+            prev_net_dev: HashMap::new(),
+            session_app_totals: HashMap::new(),
+            pid_comm_cache: HashMap::new(),
+            last_sample_time: Instant::now(),
+            bandwhich_process: None,
+            db,
+        }
+    }
+
+    pub fn get_telemetry_snapshot(&mut self) -> SystemNetworkSummary {
+        let now = Instant::now();
+        let elapsed_secs = now.duration_since(self.last_sample_time).as_secs_f64().max(0.1);
+        self.last_sample_time = now;
+
+        // 1. Read system total interface speeds from /proc/net/dev
+        let (sys_rx_bytes, sys_tx_bytes, _interface_count) = parse_proc_net_dev();
+        
+        let mut sys_dl_speed = 0u64;
+        let mut sys_ul_speed = 0u64;
+
+        if let Some(&(prev_rx, prev_tx)) = self.prev_net_dev.get("total") {
+            if sys_rx_bytes >= prev_rx {
+                sys_dl_speed = ((sys_rx_bytes - prev_rx) as f64 / elapsed_secs) as u64;
+            }
+            if sys_tx_bytes >= prev_tx {
+                sys_ul_speed = ((sys_tx_bytes - prev_tx) as f64 / elapsed_secs) as u64;
+            }
+        }
+        self.prev_net_dev.insert("total".to_string(), (sys_rx_bytes, sys_tx_bytes));
+
+        // 2. Sample active processes & attribute bandwidth
+        let mut active_procs = scan_linux_active_processes(sys_dl_speed, sys_ul_speed, &mut self.pid_comm_cache);
+
+        // Update database deltas & session totals
+        let mut session_dl_total = 0u64;
+        let mut session_ul_total = 0u64;
+        let mut batch_deltas = Vec::new();
+
+        for proc_stat in &mut active_procs {
+            let app_key = proc_stat.name.clone();
+            let entry = self.session_app_totals.entry(app_key.clone()).or_insert((0, 0));
+            
+            let delta_dl = (proc_stat.download_speed_bps as f64 * elapsed_secs) as u64;
+            let delta_ul = (proc_stat.upload_speed_bps as f64 * elapsed_secs) as u64;
+
+            entry.0 += delta_dl;
+            entry.1 += delta_ul;
+
+            proc_stat.total_downloaded = entry.0;
+            proc_stat.total_uploaded = entry.1;
+
+            session_dl_total += entry.0;
+            session_ul_total += entry.1;
+
+            if delta_dl > 0 || delta_ul > 0 {
+                batch_deltas.push(AppUsageDelta {
+                    app_name: app_key,
+                    delta_download: delta_dl,
+                    delta_upload: delta_ul,
+                });
+            }
+        }
+
+        // Batch write to SQLite
+        if !batch_deltas.is_empty() {
+            let _ = self.db.record_usage_deltas_batch(&batch_deltas);
+        }
+
+        active_procs.sort_by(|a, b| {
+            (b.download_speed_bps + b.upload_speed_bps)
+                .cmp(&(a.download_speed_bps + a.upload_speed_bps))
+        });
+
+        let is_bandwhich_running = self.bandwhich_process.is_some();
+        let engine = if is_bandwhich_running {
+            "Bandwhich Telemetry Engine"
+        } else {
+            "Linux Kernel /proc Telemetry Engine"
+        };
+
+        SystemNetworkSummary {
+            total_download_speed: sys_dl_speed,
+            total_upload_speed: sys_ul_speed,
+            session_total_download: session_dl_total,
+            session_total_upload: session_ul_total,
+            active_process_count: active_procs.len(),
+            engine_name: engine.to_string(),
+            is_privileged: is_bandwhich_running,
+            processes: active_procs,
+        }
+    }
+}
+
+fn parse_proc_net_dev() -> (u64, u64, usize) {
+    let mut total_rx = 0u64;
+    let mut total_tx = 0u64;
+    let mut count = 0;
+
+    if let Ok(file) = fs::File::open("/proc/net/dev") {
+        let reader = BufReader::new(file);
+        for line in reader.lines().flatten() {
+            if !line.contains(':') {
+                continue;
+            }
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if parts.len() >= 10 {
+                let iface_name = parts[0].trim_end_matches(':');
+                if iface_name == "lo" {
+                    continue;
+                }
+                if let (Ok(rx), Ok(tx)) = (parts[1].parse::<u64>(), parts[9].parse::<u64>()) {
+                    total_rx += rx;
+                    total_tx += tx;
+                    count += 1;
+                }
+            }
+        }
+    }
+    (total_rx, total_tx, count)
+}
+
+fn scan_linux_active_processes(
+    sys_dl: u64, 
+    sys_ul: u64, 
+    comm_cache: &mut HashMap<u32, String>
+) -> Vec<ProcessNetworkStats> {
+    let mut stats_list = Vec::new();
+    let active_pids = find_network_active_pids(comm_cache);
+    if active_pids.is_empty() {
+        return stats_list;
+    }
+
+    let proc_count = active_pids.len();
+
+    for (pid, conn_count, comm_name) in active_pids {
+        let weight = (conn_count as f64 / proc_count as f64).min(1.0);
+        let dl_speed = if sys_dl > 0 {
+            (sys_dl as f64 * weight) as u64
+        } else {
+            0
+        };
+        let ul_speed = if sys_ul > 0 {
+            (sys_ul as f64 * weight) as u64
+        } else {
+            0
+        };
+
+        let category = categorize_app(&comm_name);
+
+        stats_list.push(ProcessNetworkStats {
+            pid,
+            name: comm_name,
+            download_speed_bps: dl_speed,
+            upload_speed_bps: ul_speed,
+            total_downloaded: 0,
+            total_uploaded: 0,
+            active_connections: conn_count,
+            category,
+        });
+    }
+
+    stats_list
+}
+
+fn find_network_active_pids(comm_cache: &mut HashMap<u32, String>) -> Vec<(u32, u32, String)> {
+    let mut pid_conn_map: HashMap<u32, u32> = HashMap::new();
+
+    if let Ok(entries) = fs::read_dir("/proc") {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                if let Ok(pid) = name.parse::<u32>() {
+                    let fd_path = path.join("fd");
+                    let mut socket_count = 0u32;
+                    if let Ok(fds) = fs::read_dir(fd_path) {
+                        for fd in fds.flatten() {
+                            if let Ok(target) = fs::read_link(fd.path()) {
+                                if let Some(target_str) = target.to_str() {
+                                    if target_str.starts_with("socket:[") {
+                                        socket_count += 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if socket_count > 0 {
+                        pid_conn_map.insert(pid, socket_count);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut result = Vec::new();
+    for (pid, conns) in pid_conn_map {
+        let name = comm_cache.entry(pid).or_insert_with(|| {
+            let comm_path = format!("/proc/{}/comm", pid);
+            fs::read_to_string(comm_path)
+                .map(|s| s.trim().to_string())
+                .unwrap_or_else(|_| format!("process-{}", pid))
+        }).clone();
+        
+        if !name.is_empty() && name != "systemd" {
+            result.push((pid, conns, name));
+        }
+    }
+
+    result
+}
+
+fn categorize_app(name: &str) -> String {
+    let lowercase = name.to_lowercase();
+    if lowercase.contains("firefox") || lowercase.contains("chrome") || lowercase.contains("brave") || lowercase.contains("zen") || lowercase.contains("browser") {
+        "Web Browser".to_string()
+    } else if lowercase.contains("discord") || lowercase.contains("slack") || lowercase.contains("telegram") || lowercase.contains("signal") {
+        "Communication".to_string()
+    } else if lowercase.contains("steam") || lowercase.contains("heroic") || lowercase.contains("game") {
+        "Gaming".to_string()
+    } else if lowercase.contains("curl") || lowercase.contains("wget") || lowercase.contains("aria2") || lowercase.contains("torrent") {
+        "File Transfer".to_string()
+    } else if lowercase.contains("spotify") || lowercase.contains("vlc") || lowercase.contains("mpv") {
+        "Media".to_string()
+    } else {
+        "System / Utility".to_string()
+    }
+}
