@@ -13,6 +13,15 @@ export function App() {
   // Theme Manager ('system' | 'dark' | 'light')
   const [theme, setTheme] = useState<ThemeMode>('system');
 
+  // Disable Right-Click Context Menu (Back, Forward, Reload) globally
+  useEffect(() => {
+    const handleContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+    document.addEventListener('contextmenu', handleContextMenu);
+    return () => document.removeEventListener('contextmenu', handleContextMenu);
+  }, []);
+
   useEffect(() => {
     const root = document.documentElement;
 
@@ -79,8 +88,8 @@ export function App() {
         {activeTab === 'settings' && <SettingsView theme={theme} setTheme={setTheme} />}
       </main>
 
-      <footer className="w-full py-4 text-center text-xs text-[var(--text-secondary)] border-t border-black/5 dark:border-white/5 font-mono">
-        NetPulse • Linux Process Bandwidth & Data Usage Monitor • Tauri v2 & React
+      <footer className="w-full py-3 text-center text-[11px] text-[var(--text-secondary)] border-t border-black/5 dark:border-white/5 font-mono">
+        NetPulse • Linux Process Bandwidth & Data Usage Monitor • Vibe coded with Antigravity AI
       </footer>
     </div>
   );

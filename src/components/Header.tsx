@@ -14,7 +14,7 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab, summary }) => {
   return (
     <header className="w-full border-b border-[var(--border-color)] bg-[var(--bg-card)] backdrop-blur-md sticky top-0 z-50 transition-colors duration-250">
-      <div className="max-w-7xl mx-auto px-4 py-2.5 space-y-2">
+      <div className="max-w-7xl mx-auto px-4 py-2.5 space-y-2.5">
         
         {/* LINE 1: Title, Engine Pill (Left) + Session Data Pill (Right) */}
         <div className="flex items-center justify-between gap-2">
@@ -51,7 +51,36 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab, summary
           </div>
         </div>
 
-        {/* LINE 2: Navigation Tabs (Full Width Flex) */}
+        {/* LINE 2: Download & Upload Speed Badges Stacked Side-by-Side (ABOVE Navigation Bar) */}
+        <div className="grid grid-cols-2 gap-2 w-full pt-0.5">
+          {/* Download Speed Badge */}
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl badge-download w-full">
+            <ArrowDownRight className="w-4 h-4 text-cyan-500 dark:text-cyan-400 shrink-0" />
+            <div className="w-full min-w-0">
+              <span className="text-[9px] uppercase font-bold tracking-wider text-[var(--text-secondary)] block leading-none truncate">
+                Download Speed
+              </span>
+              <span className="text-xs font-bold font-mono tabular-nums block tracking-tight truncate text-right">
+                {formatSpeed(summary?.total_download_speed || 0)}
+              </span>
+            </div>
+          </div>
+
+          {/* Upload Speed Badge */}
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl badge-upload w-full">
+            <ArrowUpRight className="w-4 h-4 text-purple-500 dark:text-purple-400 shrink-0" />
+            <div className="w-full min-w-0">
+              <span className="text-[9px] uppercase font-bold tracking-wider text-[var(--text-secondary)] block leading-none truncate">
+                Upload Speed
+              </span>
+              <span className="text-xs font-bold font-mono tabular-nums block tracking-tight truncate text-right">
+                {formatSpeed(summary?.total_upload_speed || 0)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* LINE 3: Navigation Bar (Below Speed Badges) */}
         <nav className="flex items-center p-1 bg-black/5 dark:bg-gray-900/80 rounded-xl border border-black/10 dark:border-white/10 w-full justify-between">
           <button
             onClick={() => setActiveTab('live')}
@@ -89,35 +118,6 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab, summary
             Settings
           </button>
         </nav>
-
-        {/* LINE 3: Download & Upload Speed Badges Stacked Side-by-Side */}
-        <div className="grid grid-cols-2 gap-2 w-full pt-0.5">
-          {/* Download Speed Badge */}
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl badge-download w-full">
-            <ArrowDownRight className="w-4 h-4 text-cyan-500 dark:text-cyan-400 shrink-0" />
-            <div className="w-full min-w-0">
-              <span className="text-[9px] uppercase font-bold tracking-wider text-[var(--text-secondary)] block leading-none truncate">
-                Download Speed
-              </span>
-              <span className="text-xs font-bold font-mono tabular-nums block tracking-tight truncate text-right">
-                {formatSpeed(summary?.total_download_speed || 0)}
-              </span>
-            </div>
-          </div>
-
-          {/* Upload Speed Badge */}
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl badge-upload w-full">
-            <ArrowUpRight className="w-4 h-4 text-purple-500 dark:text-purple-400 shrink-0" />
-            <div className="w-full min-w-0">
-              <span className="text-[9px] uppercase font-bold tracking-wider text-[var(--text-secondary)] block leading-none truncate">
-                Upload Speed
-              </span>
-              <span className="text-xs font-bold font-mono tabular-nums block tracking-tight truncate text-right">
-                {formatSpeed(summary?.total_upload_speed || 0)}
-              </span>
-            </div>
-          </div>
-        </div>
 
       </div>
     </header>

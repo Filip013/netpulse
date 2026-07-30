@@ -26,6 +26,42 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
     totalUsage: true,
   });
 
+  // Resizable Column Widths State (In Pixels)
+  const [colWidths, setColWidths] = useState({
+    app: 160,
+    download: 110,
+    upload: 110,
+    total: 100,
+  });
+
+  const resizingCol = useRef<string | null>(null);
+  const startX = useRef<number>(0);
+  const startWidth = useRef<number>(0);
+
+  const handleMouseDown = (colKey: keyof typeof colWidths, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    resizingCol.current = colKey;
+    startX.current = e.clientX;
+    startWidth.current = colWidths[colKey];
+
+    const handleMouseMove = (moveEvt: MouseEvent) => {
+      if (!resizingCol.current) return;
+      const delta = moveEvt.clientX - startX.current;
+      const newW = Math.max(70, startWidth.current + delta);
+      setColWidths((prev) => ({ ...prev, [resizingCol.current as keyof typeof colWidths]: newW }));
+    };
+
+    const handleMouseUp = () => {
+      resizingCol.current = null;
+      document.removeEventListener('mousemove', handleMouseMove);
+      document.removeEventListener('mouseup', handleMouseUp);
+    };
+
+    document.addEventListener('mousemove', handleMouseMove);
+    document.addEventListener('mouseup', handleMouseUp);
+  };
+
   const [expandedApp, setExpandedApp] = useState<string | null>(null);
 
   // Persistent Sort Field & Direction
@@ -348,16 +384,21 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
           </div>
         </div>
 
-        {/* Compact Process Table */}
+        {/* Resizable Process Table */}
         <div className="overflow-x-auto rounded-xl border border-black/5 dark:border-white/5">
           <table className="w-full text-left text-xs text-[var(--text-primary)]">
             <thead className="bg-black/5 dark:bg-gray-900/80 text-[10px] uppercase font-semibold text-[var(--text-secondary)] border-b border-black/10 dark:border-white/10 select-none">
               <tr>
                 <th 
                   onClick={() => handleSort('name')}
-                  className="py-2 px-2.5 cursor-pointer hover:text-[var(--text-primary)] transition-colors"
+                  style={{ width: `${colWidths.app}px` }}
+                  className="py-2 px-2.5 cursor-pointer hover:text-[var(--text-primary)] transition-colors relative group"
                 >
                   Application {getSortIcon('name')}
+                  <div
+                    onMouseDown={(e) => handleMouseDown('app', e)}
+                    className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-cyan-500/50 opacity-0 group-hover:opacity-100"
+                  />
                 </th>
 
                 {visibleColumns.pid && (
@@ -381,28 +422,43 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
                 {visibleColumns.speed && (
                   <th 
                     onClick={() => handleSort('download_speed_bps')}
-                    className="py-2 px-2 text-right cursor-pointer hover:text-[var(--text-primary)] transition-colors min-w-[110px]"
+                    style={{ width: `${colWidths.download}px` }}
+                    className="py-2 px-2 text-right cursor-pointer hover:text-[var(--text-primary)] transition-colors relative group"
                   >
                     Download {getSortIcon('download_speed_bps')}
+                    <div
+                      onMouseDown={(e) => handleMouseDown('download', e)}
+                      className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-cyan-500/50 opacity-0 group-hover:opacity-100"
+                    />
                   </th>
                 )}
 
                 {visibleColumns.speed && (
                   <th 
                     onClick={() => handleSort('upload_speed_bps')}
-                    className="py-2 px-2 text-right cursor-pointer hover:text-[var(--text-primary)] transition-colors min-w-[110px]"
+                    style={{ width: `${colWidths.upload}px` }}
+                    className="py-2 px-2 text-right cursor-pointer hover:text-[var(--text-primary)] transition-colors relative group"
                   >
                     Upload {getSortIcon('upload_speed_bps')}
+                    <div
+                      onMouseDown={(e) => handleMouseDown('upload', e)}
+                      className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-cyan-500/50 opacity-0 group-hover:opacity-100"
+                    />
                   </th>
                 )}
 
-                {/* Compact Combined Total Column with Persistent Sorting */}
+                {/* Compact Combined Total Column with Resizable Handle */}
                 {visibleColumns.totalUsage && (
                   <th 
                     onClick={() => handleSort('total_combined')}
-                    className="py-2 px-2.5 text-right cursor-pointer hover:text-[var(--text-primary)] transition-colors min-w-[100px]"
+                    style={{ width: `${colWidths.total}px` }}
+                    className="py-2 px-2.5 text-right cursor-pointer hover:text-[var(--text-primary)] transition-colors relative group"
                   >
                     Total Usage {getSortIcon('total_combined')}
+                    <div
+                      onMouseDown={(e) => handleMouseDown('total', e)}
+                      className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-cyan-500/50 opacity-0 group-hover:opacity-100"
+                    />
                   </th>
                 )}
 
@@ -435,21 +491,21 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
                         }}
                         className="hover:bg-black/[0.02] dark:hover:bg-white/[0.03] transition-colors cursor-pointer group"
                       >
-                        {/* Application Column: Process name + Sub-processes count directly underneath */}
-                        <td className="py-2 px-2.5 font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                        {/* Application Column */}
+                        <td style={{ width: `${colWidths.app}px` }} className="py-2 px-2.5 font-semibold text-[var(--text-primary)] flex items-center gap-2 overflow-hidden">
                           <div className="p-1 rounded-lg bg-black/5 dark:bg-gray-800 border border-black/10 dark:border-white/10 shrink-0">
                             {getCategoryIcon(proc.category)}
                           </div>
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1">
-                              <span className="font-semibold text-[var(--text-primary)] text-xs truncate max-w-[120px] sm:max-w-none">{proc.name}</span>
+                              <span className="font-semibold text-[var(--text-primary)] text-xs truncate">{proc.name}</span>
                               {isGrouped && proc.process_count && proc.process_count > 1 && (
                                 <span className="text-[10px] text-cyan-600 dark:text-cyan-400 shrink-0">
                                   {isExpanded ? <ChevronDown className="w-3 h-3 inline" /> : <ChevronRight className="w-3 h-3 inline" />}
                                 </span>
                               )}
                             </div>
-                            <span className="text-[10px] text-[var(--text-secondary)] font-mono block leading-none">
+                            <span className="text-[10px] text-[var(--text-secondary)] font-mono block leading-none truncate">
                               {isGrouped && proc.process_count && proc.process_count > 1 
                                 ? `${proc.process_count} processes` 
                                 : proc.category}
@@ -473,7 +529,7 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
 
                         {/* Download Speed */}
                         {visibleColumns.speed && (
-                          <td className="py-2 px-2 text-right font-mono font-semibold text-cyan-600 dark:text-cyan-300 min-w-[110px]">
+                          <td style={{ width: `${colWidths.download}px` }} className="py-2 px-2 text-right font-mono font-semibold text-cyan-600 dark:text-cyan-300">
                             <div className="flex flex-col items-end gap-0.5">
                               <span className="tabular-nums text-xs">{formatSpeed(proc.download_speed_bps)}</span>
                               <div className="w-16 h-1 bg-black/10 dark:bg-gray-800 rounded-full overflow-hidden">
@@ -488,7 +544,7 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
 
                         {/* Upload Speed */}
                         {visibleColumns.speed && (
-                          <td className="py-2 px-2 text-right font-mono font-semibold text-purple-600 dark:text-purple-300 min-w-[110px]">
+                          <td style={{ width: `${colWidths.upload}px` }} className="py-2 px-2 text-right font-mono font-semibold text-purple-600 dark:text-purple-300">
                             <div className="flex flex-col items-end gap-0.5">
                               <span className="tabular-nums text-xs">{formatSpeed(proc.upload_speed_bps)}</span>
                               <div className="w-16 h-1 bg-black/10 dark:bg-gray-800 rounded-full overflow-hidden">
@@ -503,7 +559,7 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ summary }) => {
 
                         {/* Compact Stacked Total Usage Column */}
                         {visibleColumns.totalUsage && (
-                          <td className="py-2 px-2.5 text-right font-mono text-[10px] leading-tight min-w-[100px]">
+                          <td style={{ width: `${colWidths.total}px` }} className="py-2 px-2.5 text-right font-mono text-[10px] leading-tight">
                             <div className="text-cyan-600 dark:text-cyan-400 font-medium">↓ {formatBytes(proc.total_downloaded)}</div>
                             <div className="text-purple-600 dark:text-purple-400 font-medium">↑ {formatBytes(proc.total_uploaded)}</div>
                           </td>

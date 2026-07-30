@@ -3,11 +3,22 @@ import { Database, HardDrive, Calendar, PieChart, ArrowDownRight, ArrowUpRight, 
 import type { HistoricalUsageRecord } from '../types';
 import { fetchHistoricalSummary, formatBytes } from '../services/api';
 
+type TimeFrameMode = 'today' | '7d' | 'month' | '30d' | 'custom';
+
 export const HistoricalView: React.FC = () => {
   const [records, setRecords] = useState<HistoricalUsageRecord[]>([]);
-  const [timeframe, setTimeframe] = useState<'today' | '7d' | 'month' | '30d' | 'custom'>('7d');
+
+  // Persistent Timeframe selection (Default: 'today')
+  const [timeframe, setTimeframe] = useState<TimeFrameMode>(() => {
+    return (localStorage.getItem('netpulse_history_timeframe') as TimeFrameMode) || 'today';
+  });
+
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
+
+  useEffect(() => {
+    localStorage.setItem('netpulse_history_timeframe', timeframe);
+  }, [timeframe]);
 
   useEffect(() => {
     fetchHistoricalSummary().then((data) => {
