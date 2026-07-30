@@ -2,8 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::io::{BufRead, BufReader};
-use std::process::Child;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use crate::db::{AppUsageDelta, Database};
 
@@ -39,7 +38,7 @@ pub struct TelemetryState {
     pub session_dl_total: u64,
     pub session_ul_total: u64,
     pub last_sample_time: Instant,
-    pub bandwhich_process: Option<Child>,
+    pub bandwhich_stats: Arc<Mutex<HashMap<String, (u64, u64, u32)>>>,
     pub db: Arc<Database>,
 }
 
@@ -53,6 +52,54 @@ impl TelemetryState {
             session_ul_total += ul;
         }
 
+        let bandwhich_stats = Arc::new(Mutex::new(HashMap::new()));
+        let bw_stats_clone = bandwhich_stats.clone();
+
+        if check_bandwhich_privileged() {
+            if let Ok(mut child) = std::process::Command::new("bandwhich")
+                .arg("-r")
+                .arg("-p")
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+            {
+                if let Some(stdout) = child.stdout.take() {
+                    std::thread::spawn(move || {
+                        let reader = BufReader::new(stdout);
+                        let mut current_block = HashMap::new();
+                        
+                        for line in reader.lines().flatten() {
+                            if line == "Refreshing:" {
+                                let mut guard = bw_stats_clone.lock().unwrap();
+                                *guard = current_block.clone();
+                                current_block.clear();
+                            } else if line.starts_with("process: ") {
+                                if let (Some(q1), Some(q2)) = (line.find('"'), line.rfind('"')) {
+                                    if q1 < q2 {
+                                        let name = line[q1 + 1..q2].to_string();
+                                        if let Some(bps_idx) = line.find("up/down Bps: ") {
+                                            let rest = &line[bps_idx + 13..];
+                                            let parts: Vec<&str> = rest.split_whitespace().collect();
+                                            if parts.len() >= 3 {
+                                                let speeds: Vec<&str> = parts[0].split('/').collect();
+                                                if speeds.len() == 2 {
+                                                    let ul = speeds[0].parse::<u64>().unwrap_or(0);
+                                                    let dl = speeds[1].parse::<u64>().unwrap_or(0);
+                                                    let conns = parts[2].parse::<u32>().unwrap_or(0);
+                                                    if name != "<UNKNOWN>" {
+                                                        current_block.insert(name.clone(), (dl, ul, conns));
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+            }
+        }
+
         Self {
             prev_net_dev: HashMap::new(),
             session_app_totals,
@@ -61,7 +108,7 @@ impl TelemetryState {
             pid_comm_cache: HashMap::new(),
             pid_io_cache: HashMap::new(),
             last_sample_time: Instant::now(),
-            bandwhich_process: None,
+            bandwhich_stats,
             db,
         }
     }
@@ -77,29 +124,52 @@ impl TelemetryState {
         let elapsed_secs = now.duration_since(self.last_sample_time).as_secs_f64().max(0.1);
         self.last_sample_time = now;
 
-        // 1. Read system total interface speeds from /proc/net/dev
-        let (sys_rx_bytes, sys_tx_bytes, _interface_count) = parse_proc_net_dev();
-        
+        let is_privileged = check_bandwhich_privileged();
         let mut sys_dl_speed = 0u64;
         let mut sys_ul_speed = 0u64;
+        let mut active_procs = Vec::new();
 
-        if let Some(&(prev_rx, prev_tx)) = self.prev_net_dev.get("total") {
-            if sys_rx_bytes >= prev_rx {
-                sys_dl_speed = ((sys_rx_bytes - prev_rx) as f64 / elapsed_secs) as u64;
+        if is_privileged {
+            let stats = self.bandwhich_stats.lock().unwrap().clone();
+            let mut pseudo_pid = 10000;
+            for (name, (dl, ul, conns)) in stats {
+                sys_dl_speed += dl;
+                sys_ul_speed += ul;
+                
+                active_procs.push(ProcessNetworkStats {
+                    pid: pseudo_pid,
+                    name: name.clone(),
+                    download_speed_bps: dl,
+                    upload_speed_bps: ul,
+                    total_downloaded: 0,
+                    total_uploaded: 0,
+                    active_connections: conns,
+                    category: categorize_app(&name),
+                });
+                pseudo_pid += 1;
             }
-            if sys_tx_bytes >= prev_tx {
-                sys_ul_speed = ((sys_tx_bytes - prev_tx) as f64 / elapsed_secs) as u64;
+        } else {
+            // 1. Read system total interface speeds from /proc/net/dev
+            let (sys_rx_bytes, sys_tx_bytes, _interface_count) = parse_proc_net_dev();
+            
+            if let Some(&(prev_rx, prev_tx)) = self.prev_net_dev.get("total") {
+                if sys_rx_bytes >= prev_rx {
+                    sys_dl_speed = ((sys_rx_bytes - prev_rx) as f64 / elapsed_secs) as u64;
+                }
+                if sys_tx_bytes >= prev_tx {
+                    sys_ul_speed = ((sys_tx_bytes - prev_tx) as f64 / elapsed_secs) as u64;
+                }
             }
+            self.prev_net_dev.insert("total".to_string(), (sys_rx_bytes, sys_tx_bytes));
+
+            // 2. Sample active processes & attribute bandwidth accurately using /proc/[pid]/io deltas
+            active_procs = scan_linux_active_processes(
+                sys_dl_speed, 
+                sys_ul_speed, 
+                &mut self.pid_comm_cache,
+                &mut self.pid_io_cache
+            );
         }
-        self.prev_net_dev.insert("total".to_string(), (sys_rx_bytes, sys_tx_bytes));
-
-        // 2. Sample active processes & attribute bandwidth accurately using /proc/[pid]/io deltas
-        let mut active_procs = scan_linux_active_processes(
-            sys_dl_speed, 
-            sys_ul_speed, 
-            &mut self.pid_comm_cache,
-            &mut self.pid_io_cache
-        );
 
         // Update database deltas & session totals
         let mut batch_deltas = Vec::new();
@@ -139,7 +209,6 @@ impl TelemetryState {
                 .cmp(&(a.download_speed_bps + a.upload_speed_bps))
         });
 
-        let is_privileged = check_bandwhich_privileged();
         let engine = if is_privileged {
             "Bandwhich Telemetry Engine"
         } else {
