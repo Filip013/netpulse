@@ -132,7 +132,17 @@ impl TelemetryState {
         if is_privileged {
             let stats = self.bandwhich_stats.lock().unwrap().clone();
             let mut pseudo_pid = 10000;
-            for (name, (dl, ul, conns)) in stats {
+
+            let mut all_apps = std::collections::HashSet::new();
+            for app in stats.keys() {
+                all_apps.insert(app.clone());
+            }
+            for app in self.session_app_totals.keys() {
+                all_apps.insert(app.clone());
+            }
+
+            for name in all_apps {
+                let (dl, ul, conns) = stats.get(&name).cloned().unwrap_or((0, 0, 0));
                 sys_dl_speed += dl;
                 sys_ul_speed += ul;
                 
@@ -169,6 +179,25 @@ impl TelemetryState {
                 &mut self.pid_comm_cache,
                 &mut self.pid_io_cache
             );
+
+            // Also keep any app that has been active in session_app_totals
+            let existing_names: std::collections::HashSet<String> = active_procs.iter().map(|p| p.name.clone()).collect();
+            let mut pseudo_pid = 20000;
+            for (app_name, _totals) in &self.session_app_totals {
+                if !existing_names.contains(app_name) {
+                    active_procs.push(ProcessNetworkStats {
+                        pid: pseudo_pid,
+                        name: app_name.clone(),
+                        download_speed_bps: 0,
+                        upload_speed_bps: 0,
+                        total_downloaded: 0,
+                        total_uploaded: 0,
+                        active_connections: 0,
+                        category: categorize_app(app_name),
+                    });
+                    pseudo_pid += 1;
+                }
+            }
         }
 
         // Update database deltas & session totals
